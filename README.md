@@ -1,4 +1,4 @@
-# map_app
+# Fox Hunt
 
 A monorepo with four parts:
 
