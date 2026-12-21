@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tiles.openfreemap.org; connect-src 'self' https://tiles.openfreemap.org; font-src 'self' https://tiles.openfreemap.org; worker-src 'self' blob:; child-src blob:"
+    />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <title>Foxhunt</title>
+    <link rel="stylesheet" href="./vendor/maplibre-gl.css" />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div id="map"></div>
+
+    <header class="topbar">
+      <span class="title">Foxhunt</span>
+      <label class="density">
+        <span>Density</span>
+        <input id="wedge-density" type="range" min="0.05" max="1" step="0.05" value="0.35" title="Wedge density (fill opacity)" />
+      </label>
+      <button type="button" id="key-button">Key</button>
+    </header>
+
+    <button type="button" id="locate-button" class="locate" title="Center on my location" aria-label="Center on my location">
+      <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+        <circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2" />
+        <circle cx="12" cy="12" r="2.5" fill="currentColor" />
+        <path d="M12 1v4M12 19v4M1 12h4M19 12h4" stroke="currentColor" stroke-width="2" />
+      </svg>
+    </button>
+
+    <div id="pick-banner" class="pick-banner" hidden>
+      <span>Tap the map to set the location</span>
+      <button type="button" id="pick-cancel">Cancel</button>
+    </div>
+
+    <button type="button" id="report-button" class="fab">Fox Report</button>
+    <p id="status" class="status" role="status"></p>
+
+    <dialog id="report-dialog">
+      <form id="report-form" method="dialog" class="sheet">
+        <h2>Fox Report</h2>
+        <label>Team name
+          <input id="team-name" type="text" maxlength="40" list="team-list" autocomplete="off" placeholder="Needed for a group" />
+        </label>
+        <datalist id="team-list"></datalist>
+        <label>Call signs (comma separated)
+          <input id="team-callsigns" type="text" required autocomplete="off" autocapitalize="characters" placeholder="W1AW, K3ABC" />
+        </label>
+        <label>Bearing (degrees)
+          <input id="bearing" type="number" required min="0" max="359.9" step="0.1" inputmode="decimal" />
+        </label>
+        <div class="row">
+          <label>Uncertainty ± (degrees)
+            <input id="uncertainty" type="number" required min="0" max="180" step="0.5" value="15" inputmode="decimal" />
+          </label>
+          <label>Compass error (degrees)
+            <input id="compass-accuracy" type="number" required min="0" max="180" step="0.1" value="15" inputmode="decimal" />
+          </label>
+        </div>
+        <div class="row">
+          <label>Antenna
+            <select id="antenna" required>
+              <option value="yagi">Yagi</option>
+              <option value="loop">Loop</option>
+              <option value="doppler">Doppler</option>
+              <option value="omni">Omni</option>
+              <option value="log_periodic">Log periodic</option>
+              <option value="other" selected>Other</option>
+            </select>
+          </label>
+          <label>Confidence
+            <select id="confidence" required>
+              <option value="low">Low</option>
+              <option value="medium" selected>Medium</option>
+              <option value="high">High</option>
+            </select>
+          </label>
+        </div>
+        <label>Signal strength (S)
+          <select id="signal" required>
+            <option value="">Select…</option>
+          </select>
+        </label>
+        <div class="row">
+          <label>Latitude
+            <input id="lat" type="number" required min="-90" max="90" step="any" inputmode="decimal" />
+          </label>
+          <label>Longitude
+            <input id="lon" type="number" required min="-180" max="180" step="any" inputmode="decimal" />
+          </label>
+        </div>
+        <button type="button" id="pick-button">Pick on map</button>
+        <p id="report-error" class="error"></p>
+        <div class="actions">
+          <button type="button" id="report-cancel">Cancel</button>
+          <button type="submit" id="report-send" class="primary">Send report</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="key-dialog">
+      <form id="key-form" method="dialog" class="sheet">
+        <h2>API key</h2>
+        <p class="hint">Needed to send, edit, or delete reports. Stored on this phone only.</p>
+        <label>Key
+          <input id="key-input" type="password" required autocomplete="off" />
+        </label>
+        <p id="key-error" class="error"></p>
+        <div class="actions">
+          <button type="submit" value="cancel" formnovalidate>Cancel</button>
+          <button type="submit" value="save" class="primary">Save</button>
+        </div>
+      </form>
+    </dialog>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>
