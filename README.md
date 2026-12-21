@@ -1,10 +1,9 @@
 # Fox Hunt
 
-A monorepo with four parts:
+A monorepo with three parts:
 
 | Folder | What it is | Status |
 |--------|-----------|--------|
-| `/` (root) | Expo / React Native app using `react-native-maps` (Golden Gate Park demo) | Template, not wired to the server |
 | `desktop/` | Electron map client using MapLibre GL JS and OpenFreeMap, with APRS-IS and foxhunt tools | Working |
 | `server/` | Fastify + SQLite backend that stores foxhunt reports, serves them as GeoJSON, and serves the mobile page | Working (API key on writes, optional HTTPS) |
 | `mobile/` | Phone web page (HTML and JavaScript) for the foxhunt map and reports, served by `server/` | Working |
@@ -372,7 +371,7 @@ mobile/
 
 ## Data format
 
-All data the project stores or exchanges is JSON or plain UTF-8 text. Binary payloads and proprietary formats need a decision recorded in `docs/geo-data-server-plan.md`. The Expo app's `AGENTS.md` states the same rule.
+All data the project stores or exchanges is JSON or plain UTF-8 text. Binary payloads and proprietary formats need a decision recorded in `docs/geo-data-server-plan.md`. 
 
 ## Known limits
 
@@ -380,13 +379,12 @@ All data the project stores or exchanges is JSON or plain UTF-8 text. Binary pay
 - The API key is a single shared secret. Anyone with it can write to the server, and there are no per-user keys or rate limits.
 - Reads are not authenticated. Anyone who can reach the server can read the reports.
 - The bearing wedge is a visual estimate, not a measured position. The fox can be anywhere along the wedge.
-- The Expo app is still the original template. It does not use the server.
 - Electron's default menu is replaced by the app's own menu.
 
 ## Further reading
 
 - `docs/geo-data-server-plan.md`: the full server plan, the foxhunt API, the client integration plan, and the open decisions.
-- `AGENTS.md`: guidance for the Expo app.
+- `AGENTS.md`
 
 ## License
 
