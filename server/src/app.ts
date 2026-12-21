@@ -31,6 +31,9 @@ import {
 } from './fox-reports.js';
 import { deleteTeam, listTeams, upsertTeam } from './teams.js';
 import { getSettings, updateSettings, type FoxhuntSettings } from './settings.js';
+import { loadAntennaConfig } from './antennas.js';
+
+const ANTENNA_CONFIG = loadAntennaConfig(new URL('../config/antennas.json', import.meta.url));
 
 class ApiError extends Error {
   constructor(
@@ -84,6 +87,7 @@ export interface BuildOptions {
 
 const WRITE_METHODS = new Set(['POST', 'PUT', 'DELETE']);
 const MOBILE_DIR = fileURLToPath(new URL('../../mobile', import.meta.url));
+const SHARED_DIR = fileURLToPath(new URL('../../shared', import.meta.url));
 
 export function buildApp(db: DatabaseSync, options: BuildOptions): FastifyInstance {
   const app = Fastify({
@@ -94,6 +98,8 @@ export function buildApp(db: DatabaseSync, options: BuildOptions): FastifyInstan
 
   app.register(cors, { origin: CORS_ORIGINS, methods: ['GET', 'POST', 'PUT', 'DELETE'] });
   app.register(fastifyStatic, { root: MOBILE_DIR, prefix: '/' });
+  // The heat map model is shared with the desktop app, so the phone page loads it from here.
+  app.register(fastifyStatic, { root: SHARED_DIR, prefix: '/shared/', decorateReply: false });
 
   app.addHook('onRequest', async (request) => {
     if (!WRITE_METHODS.has(request.method)) return;
@@ -189,6 +195,8 @@ export function buildApp(db: DatabaseSync, options: BuildOptions): FastifyInstan
   app.delete('/v1/foxhunt/reports', async () => ({ deleted: deleteAllReports(db) }));
 
   app.get('/v1/foxhunt/teams', async () => ({ teams: listTeams(db) }));
+
+  app.get('/v1/foxhunt/antennas', async () => ANTENNA_CONFIG);
 
   app.put<{ Params: { name: string }; Body: { callsigns: string[] } }>(
     '/v1/foxhunt/teams/:name',

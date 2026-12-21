@@ -1,12 +1,18 @@
 import { Map as MapLibreMap, Popup } from './vendor/maplibre-gl.mjs';
 import { currentFix, startLocation } from './location.js';
+import { renderHeat } from '/shared/heatmap/model.js';
 
 const REPORTS_URL = '/v1/foxhunt/reports';
-const SETTINGS_URL = '/v1/foxhunt/settings';
+const ANTENNAS_URL = '/v1/foxhunt/antennas';
 const TEAMS_URL = '/v1/foxhunt/teams';
-let wedgeLengthScale = 0.5;
-let wedgeWidthDegrees = 30;
 const REFRESH_INTERVAL_MS = 30 * 1000;
+const HEAT_WINDOW_HOURS = 24;
+const HEAT_SIZE = 512;
+const BLANK_IMAGE = (() => {
+  const blank = document.createElement('canvas');
+  blank.width = blank.height = 1;
+  return blank.toDataURL();
+})();
 const HOME = { center: [-75.654003, 39.6785327], zoom: 14 };
 const SIGNAL_STRENGTHS = [
   'S0', 'S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8', 'S9',
@@ -40,12 +46,12 @@ const emptyCollection = { type: 'FeatureCollection', features: [] };
 
 map.on('load', () => {
   map.addSource('reports', { type: 'geojson', data: emptyCollection });
+  map.addSource('heat', { type: 'image', url: BLANK_IMAGE, coordinates: viewCoordinates() });
   map.addLayer({
-    id: 'wedges',
-    type: 'fill',
-    source: 'reports',
-    filter: ['==', ['get', 'kind'], 'bearing'],
-    paint: { 'fill-color': '#7b2cbf', 'fill-opacity': Number(densityInput.value) },
+    id: 'heat',
+    type: 'raster',
+    source: 'heat',
+    paint: { 'raster-opacity': Number(densityInput.value), 'raster-fade-duration': 0 },
   });
   map.addLayer({
     id: 'reporters',
@@ -63,27 +69,90 @@ map.on('load', () => {
   map.on('mouseenter', 'reporters', () => (map.getCanvas().style.cursor = 'pointer'));
   map.on('mouseleave', 'reporters', () => (map.getCanvas().style.cursor = ''));
   densityInput.addEventListener('input', () => {
-    map.setPaintProperty('wedges', 'fill-opacity', Number(densityInput.value));
+    map.setPaintProperty('heat', 'raster-opacity', Number(densityInput.value));
   });
+  map.on('moveend', debounce(refreshHeat, 300));
   refreshReports();
   setInterval(refreshReports, REFRESH_INTERVAL_MS);
+  loadAntennaOptions();
   startLocation(map, $('locate-button'), (text) => (statusEl.textContent = text));
 });
 
+let antennaConfig = null;
+let reports = [];
+
+function debounce(fn, ms) {
+  let timer;
+  return () => {
+    clearTimeout(timer);
+    timer = setTimeout(fn, ms);
+  };
+}
+
 async function refreshReports() {
   try {
-    const settingsResponse = await fetch(SETTINGS_URL);
-    if (settingsResponse.ok) {
-      const settings = await settingsResponse.json();
-      wedgeLengthScale = settings.mobileWedgeLengthScale;
-      wedgeWidthDegrees = settings.mobileWedgeWidthDegrees;
-    }
-    const response = await fetch(`${REPORTS_URL}?lengthScale=${wedgeLengthScale}&wedgeWidth=${wedgeWidthDegrees}`);
+    const response = await fetch(REPORTS_URL);
     if (!response.ok) throw new Error(`server responded ${response.status}`);
     map.getSource('reports')?.setData(await response.json());
   } catch (error) {
     console.warn('Foxhunt refresh failed; keeping last data', error);
   }
+  await refreshHeat();
+}
+
+// The heat map needs the full records: antenna type, signal, and uncertainty.
+async function refreshHeat() {
+  try {
+    if (!antennaConfig) antennaConfig = await (await fetch(ANTENNAS_URL)).json();
+    const response = await fetch('/v1/foxhunt/reports/list');
+    if (!response.ok) throw new Error(`server responded ${response.status}`);
+    const since = Date.now() - HEAT_WINDOW_HOURS * 3_600_000;
+    reports = (await response.json()).reports.filter((report) => Date.parse(report.obs_time) >= since);
+    drawHeat();
+  } catch (error) {
+    console.warn('Heat map refresh failed; keeping the last heat', error);
+  }
+}
+
+function drawHeat() {
+  if (!antennaConfig || !map.getSource('heat')) return;
+  const bounds = map.getBounds();
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = HEAT_SIZE;
+  renderHeat(
+    canvas,
+    { north: bounds.getNorth(), south: bounds.getSouth(), east: bounds.getEast(), west: bounds.getWest() },
+    reports,
+    antennaConfig,
+  );
+  map.getSource('heat').updateImage({ url: canvas.toDataURL('image/png'), coordinates: viewCoordinates() });
+}
+
+function viewCoordinates() {
+  const bounds = map.getBounds();
+  return [
+    [bounds.getWest(), bounds.getNorth()],
+    [bounds.getEast(), bounds.getNorth()],
+    [bounds.getEast(), bounds.getSouth()],
+    [bounds.getWest(), bounds.getSouth()],
+  ];
+}
+
+// Fills the antenna list from the server, so the types match the config.
+async function loadAntennaOptions() {
+  try {
+    if (!antennaConfig) antennaConfig = await (await fetch(ANTENNAS_URL)).json();
+  } catch (error) {
+    console.warn('Could not load antenna types', error);
+    return;
+  }
+  const options = Object.entries(antennaConfig.antennas).map(([name, model]) => {
+    const gain = model.gain_dbi > 0 ? `+${model.gain_dbi}` : `${model.gain_dbi}`;
+    return new Option(`${name} (${gain} dBi)`, name);
+  });
+  $('antenna').replaceChildren(...options);
+  $('antenna').value = 'other';
+  drawHeat();
 }
 
 function showReporterPopup(event) {
@@ -286,6 +355,7 @@ reportForm.addEventListener('submit', async (event) => {
     localStorage.removeItem(OLD_CALL_SIGN_STORAGE);
     reportForm.reset();
     clearSources();
+    $('antenna').value = 'other';
     reportDialog.close();
     statusEl.textContent = `Fox report sent for ${teamName}`;
     refreshReports();

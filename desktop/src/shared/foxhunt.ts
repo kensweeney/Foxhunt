@@ -15,7 +15,7 @@ export interface FoxReportBody {
   protocol: 'foxhunt,v2';
   team: FoxTeam;
   obs_time: string;
-  antenna_type?: 'yagi' | 'loop' | 'doppler' | 'omni' | 'log_periodic' | 'other';
+  antenna_type?: string;   // a key in server/config/antennas.json
   bearing_valid: boolean;
   bearing: number;
   bearing_uncertainty_deg?: number;

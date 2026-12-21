@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tiles.openfreemap.org; connect-src 'self' https://tiles.openfreemap.org; font-src 'self' https://tiles.openfreemap.org; worker-src 'self' blob:; child-src blob:"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tiles.openfreemap.org; connect-src 'self' data: https://tiles.openfreemap.org; font-src 'self' https://tiles.openfreemap.org; worker-src 'self' blob:; child-src blob:"
     />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <title>Foxhunt</title>
@@ -19,7 +19,7 @@
       <span class="title">Foxhunt</span>
       <label class="density">
         <span>Density</span>
-        <input id="wedge-density" type="range" min="0.05" max="1" step="0.05" value="0.35" title="Wedge density (fill opacity)" />
+        <input id="wedge-density" type="range" min="0.05" max="1" step="0.05" value="0.35" title="Heat map opacity" />
       </label>
       <button type="button" id="key-button">Key</button>
     </header>
@@ -63,14 +63,7 @@
         </div>
         <div class="row">
           <label>Antenna
-            <select id="antenna" required>
-              <option value="yagi">Yagi</option>
-              <option value="loop">Loop</option>
-              <option value="doppler">Doppler</option>
-              <option value="omni">Omni</option>
-              <option value="log_periodic">Log periodic</option>
-              <option value="other" selected>Other</option>
-            </select>
+            <select id="antenna" required></select>
           </label>
           <label>Confidence
             <select id="confidence" required>

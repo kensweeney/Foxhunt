@@ -72,10 +72,8 @@ On submit, the report is POSTed as JSON to the server with the call sign as the 
 Layers are listed under **Overlays** in the sidebar. Each has a visibility checkbox and an opacity slider.
 
 - **Foxhunt**: reporter points, drawn as purple circles labeled with the team name. Click a point for its team, call signs, position, bearing, signal strength, and report time.
-- **Fox bearings**: bearing wedges. Each is a semi-transparent purple wedge at ±15° from the reporter. Overlapping wedges add up, so the overlap gets darker.
-  - Length depends on signal strength. S0 and S1 are 10 km, S2 is 9 km, and S9+40 is 0.5 km. Strong signal means the fox is close.
-  - **Wedge length** slider (0.1 to 8, default 0.5) multiplies that length. It is stored on the server and shared with the phone page, so both show the same wedges. The request is debounced by 150 ms. Changing it needs the API key.
-  - **Wedge width** slider (2° to 30°, default 30°) sets the full opening angle of each wedge. It is stored on the server and shared with the phone page. The default is the earlier ±15°. Changing it needs the API key.
+- **Heat map**: the bearing heat map, drawn under the reporter points. Each report adds heat along its bearing, shaped by its antenna type (`server/config/antennas.json`). Its reach follows the signal bands in `HUNTER.md`, scaled by the antenna gain against a +3 dBi reference (`omni_mobile`) and by each antenna's range multiplier. A base station antenna reaches twice as far. Overlapping reports add up, so where bearings cross the heat is brightest. The **Heat opacity** slider under Foxhunt sets how strong it looks.
+  - The wedge length and width sliders were replaced by the heat map. The server still stores those settings, but neither app uses them now.
 
 The overlays refresh every 30 seconds, after each report, and after a slider change. If the server is down, the last data stays on the map.
 
@@ -122,13 +120,14 @@ desktop/
       aprs-parser.ts          TNC-2 position packet parser
     preload/index.ts          contextBridge APIs: aprs, foxhunt
     shared/aprs.ts            call sign pattern, area type, station type
-    shared/foxhunt.ts        menu command type, S-unit list
+    shared/foxhunt.ts        menu command type, S-unit list, report types
     renderer/
       main.ts                 entry point
       map.ts                  basemaps, home view, map factory
       overlays.ts             overlay definitions, sources, and layers
       api.ts                  writes with X-Api-Key, key prompt, retry on 401
-      foxhunt.ts             fetch, refresh timer, wedge length, reset, menu commands
+      foxhunt.ts             fetch, heat map, refresh timer, reset, menu commands
+      antennas.ts            antenna list from the server, shared by the forms
       reports-list.ts         List Reports table, editor, and delete
       aprs.ts                 APRS overlay state, area tracking, pruning
       aprs-popup.ts           station details popup
@@ -138,6 +137,7 @@ desktop/
         navigation.ts         call sign, coordinates, view buttons
         fox-report.ts         report dialog and POST
         layer-tree.ts         basemap and overlay controls
+        heat-settings.ts      heat map opacity slider
       styles.css
 ```
 
@@ -165,11 +165,10 @@ Values are in `server/src/config.ts` unless noted as an environment variable.
 | Host | `0.0.0.0` (all network interfaces) |
 | Database | `server/data/foxhunt.sqlite` (created on first start) |
 | CORS origins | `null` (`file://` pages) and `http://localhost:5173` (dev server) |
-| Wedge half-angle | 15° at the default width of 30° |
-| Wedge arc steps | 8 |
+| Antenna models | `server/config/antennas.json`, checked at startup |
+| Heat map model | `shared/heatmap/model.js`, used by the phone and desktop |
 | Max bbox span | 10° per axis |
 | Default time window | 24 hours |
-| Max `lengthScale` | 8 |
 
 ### Scripts
 
@@ -229,6 +228,10 @@ Submits one bearing report. Requires `X-Api-Key`. Returns `201` with the stored 
 - `reference`, `bearing_source`, `location_source`, and the other enum values: as listed in the schema.
 - Unknown fields, client-supplied `report_id`, string-typed numbers, and out-of-range values return `400 validation_failed`.
 
+#### `GET /v1/foxhunt/antennas`
+
+Returns the antenna models from `server/config/antennas.json`: each antenna type's `pattern`, `gain_dbi`, and `beamwidth_deg`, plus `reference_gain_dbi` and `measured_bearing_sigma_deg`. No key needed. The server checks the file when it starts, so an invalid value stops it with a message that names the field. Change the values in the file and restart the server to apply them.
+
 #### `GET /v1/foxhunt/teams`
 
 Returns the registered team names as `{ "teams": [ { "name": "...", "callsigns": [...] } ] }`. No key needed. The phone uses this list to suggest team names.
@@ -242,6 +245,8 @@ Requires `X-Api-Key`. Body: `{ "callsigns": ["W1AW", "K3ABC"] }`. Creates the te
 Requires `X-Api-Key`. Returns `204`, or `404` with `team_not_found`.
 
 #### `GET /v1/foxhunt/reports`
+
+The phone and desktop no longer use the wedge features or the settings endpoint. They draw the heat map from `GET /v1/foxhunt/reports/list` and `GET /v1/foxhunt/antennas`. The wedge features and the `lengthScale` and `wedgeWidth` parameters remain for compatibility.
 
 Returns a GeoJSON `FeatureCollection` (RFC 7946). Query parameters:
 
@@ -287,18 +292,18 @@ Requires `X-Api-Key`. Deletes one report. Returns `204` with no body, or `404` w
 
 #### Static files
 
-Any other `GET` path is served from `mobile/`. `GET /` returns `mobile/index.html`, and the phone page's `app.js`, `style.css`, and `vendor/` files are served from the same origin.
+Any other `GET` path is served from `mobile/`. `GET /` returns `mobile/index.html`, and the phone page's `app.js`, `style.css`, and `vendor/` files are served from the same origin. `GET /shared/...` serves the shared heat map model from `shared/`.
 
 ### Mobile page (`mobile/`)
 
-A phone page with a full-screen MapLibre map, the foxhunt reporters and bearing wedges, and a **Fox Report** button. It is served by the foxhunt server, so the page and the API share one origin.
+A phone page with a full-screen MapLibre map, the foxhunt reporters and bearing heat map, and a **Fox Report** button. It is served by the foxhunt server, so the page and the API share one origin.
 
 - Map: OpenFreeMap Liberty style, home view at 39.6785327, -75.654003, zoom 14. Reports refresh every 30 seconds and after each submit.
 - On load the page asks for the phone's location, shows it as a dot with a heading arrow, and centers the map on it. The map keeps following as the phone moves. Panning stops the following. The locate button in the top right turns it back on and, on iPhone, asks for compass access, which needs that tap. Location needs a secure page (HTTPS or `localhost`).
 
 - **Fox Report** fills latitude, longitude, and bearing from the current location and heading when those fields are empty. The heading is the compass direction the phone points: lie the phone flat and aim its top edge, or hold it upright and aim its back camera. The arrow on the location dot shows the same direction. Edit or pick a location on the map to override.
-- Wedge length and width come from the server settings `mobileWedgeLengthScale` (default 0.5) and `mobileWedgeWidthDegrees` (default 30), changed in the desktop app's **Wedge length** and **Wedge width** sliders.
-- The **Density** slider in the top bar sets how opaque the wedges are drawn (0.05 to 1, default 0.35). Overlapping wedges stack up darker. It is local to this phone and resets on reload.
+- The heat map uses the reports from the last 24 hours and redraws when you pan or the data refreshes. The antenna list in **Fox Report** comes from `GET /v1/foxhunt/antennas`.
+- The **Density** slider in the top bar sets how strong the heat map looks (0.05 to 1, default 0.35). It is local to this phone and resets on reload.
 - Tap a reporter point for its team, call signs, position, bearing, signal, and time.
 - **Fox Report** opens a form for team name, call signs, bearing, uncertainty, compass error, antenna, confidence, signal strength, and latitude and longitude. **Pick on map** hides the form, the next tap on the map sets the location, and the form returns. The team name defaults to the call sign when there is one call sign. A group needs a team name. Team names from the server appear as suggestions.
 - The team and call signs are remembered on the phone. The bearing source is `compass` when the bearing came from the phone's heading, and `manual` when it was typed or edited. The location source is `gps` when it came from the phone's location, and `manual` when typed or picked on the map.
@@ -332,14 +337,16 @@ Keep the API key out of the repository and out of chat logs. If it has been shar
 
 ### Storage
 
-Table `fox_reports` in `server/migrations/001_init.sql`:
+Migrations in `server/migrations/` run in filename order at startup:
 
-- `id` (UUID text, primary key), `call_sign`, `bearing_degrees` (checked `0 <= x < 360`), `signal_strength` (checked against the S-unit list), `lat` and `lon` (range-checked), `reported_at`, `received_at` (server time, UTC).
-- Indexes on `(call_sign, reported_at)` and `(lat, lon)`.
+- `001_init.sql` creates the first report table, and `004_bearing_report_schema.sql` replaces it with the bearing report format.
+- `002_settings.sql` and `003_wedge_width_setting.sql` create the settings row, which `006_rename_foxhunt_settings.sql` renames to `foxhunt_settings`.
+- `004` also creates `fox_teams` for the team registry.
+- `005_optional_report_fields.sql` and `007_antenna_types.sql` rebuild `fox_reports` to make some fields optional and to change the antenna types.
 
-`server/migrations/002_settings.sql` adds the single-row `foxhunt_settings` table that holds `mobile_wedge_length_scale` (seeded at 0.5).
+The `fox_reports` table holds one row per bearing report, in the format of the schema in `server/schemas/foxhunt-bearing-report.schema.json`. Team names and call signs are stored as text, with the call signs as a JSON array. Indexes cover team and time, time alone, and position.
 
-Migrations run in filename order at startup. The schema version is tracked with `PRAGMA user_version`. WAL mode and foreign keys are enabled.
+The schema version is tracked with `PRAGMA user_version`. WAL mode and foreign keys are enabled.
 
 ### Server structure
 
@@ -347,22 +354,35 @@ Migrations run in filename order at startup. The schema version is tracked with 
 server/
   src/
     index.ts        reads env (API key, TLS, port), starts the server, handles SIGINT and SIGTERM
-    app.ts          Fastify routes, API key check on writes, static mobile page, validation, errors, CORS
+    app.ts          Fastify routes, API key check on writes, static pages, validation, errors, CORS
+    antennas.ts     loads and checks server/config/antennas.json
     config.ts       constants
     db.ts           opens SQLite and runs migrations
-    fox-reports.ts  insert, update, delete, and GeoJSON query
+    fox-reports.ts  insert, update, delete, list, and GeoJSON query for bearing reports
+    teams.ts        team registry: list, create or update, delete
     settings.ts     read and update the shared settings row
-    geo.ts          destination point and bearing wedge geometry
+    geo.ts          destination point and bearing wedge geometry (used by the GeoJSON wedges)
+  config/
+    antennas.json   antenna gains, beam widths, range multipliers, reference gain
+  schemas/
+    foxhunt-bearing-report.schema.json   the report format the API accepts
   migrations/
-    001_init.sql
-    002_settings.sql
+    001_init.sql through 007_antenna_types.sql
   test/
-    app.test.ts     HTTP tests against an in-memory database
-    geo.test.ts     geometry tests
+    app.test.ts         HTTP tests against an in-memory database
+    antennas.test.ts    antenna config checks and the endpoint
+    heatmap.test.ts    heat map model: bands, gains, patterns
+    geo.test.ts         geometry tests
+
+shared/
+  heatmap/
+    model.js        heat map model, used by the phone page and the desktop app
+    model.d.ts      types for the desktop app
 
 mobile/
   index.html        phone page markup and Content-Security-Policy
-  app.js            map, reports, Fox Report form, API key prompt
+  app.js            map, heat map, reports, Fox Report form, API key prompt
+  location.js       location dot, heading arrow, and compass
   style.css         layout for phones
   package.json      maplibre-gl version and the vendor script
   scripts/copy-vendor.mjs   copies MapLibre dist files into vendor/
@@ -378,7 +398,7 @@ All data the project stores or exchanges is JSON or plain UTF-8 text. Binary pay
 - APRS is live only. Nothing is stored, so the layer is empty when no stations are on the air in the area.
 - The API key is a single shared secret. Anyone with it can write to the server, and there are no per-user keys or rate limits.
 - Reads are not authenticated. Anyone who can reach the server can read the reports.
-- The bearing wedge is a visual estimate, not a measured position. The fox can be anywhere along the wedge.
+- The heat map is a visual estimate, not a measured position. The fox can be anywhere in the heat, and bearings that cross on the wrong side of a loop or a reflection can point the wrong way.
 - Electron's default menu is replaced by the app's own menu.
 
 ## Further reading

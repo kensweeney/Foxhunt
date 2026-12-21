@@ -1,0 +1,19 @@
+{
+  "reference_gain_dbi": 3,
+  "measured_bearing_sigma_deg": 5,
+  "antennas": {
+    "omni_short_rubber_duck": { "pattern": "omni", "gain_dbi": -6, "beamwidth_deg": null, "range_multiplier": 1 },
+    "omni_long_rubber_duck": { "pattern": "omni", "gain_dbi": -3, "beamwidth_deg": null, "range_multiplier": 1 },
+    "omni_high_quality": { "pattern": "omni", "gain_dbi": 0, "beamwidth_deg": null, "range_multiplier": 1 },
+    "omni_mobile": { "pattern": "omni", "gain_dbi": 3, "beamwidth_deg": null, "range_multiplier": 1 },
+    "omni_base_station": { "pattern": "omni", "gain_dbi": 6, "beamwidth_deg": null, "range_multiplier": 2 },
+    "yagi_2_elmt": { "pattern": "yagi", "gain_dbi": 4, "beamwidth_deg": 70, "range_multiplier": 1 },
+    "yagi_3_elmt": { "pattern": "yagi", "gain_dbi": 5.5, "beamwidth_deg": 60, "range_multiplier": 1 },
+    "yagi_4_elmt": { "pattern": "yagi", "gain_dbi": 7, "beamwidth_deg": 50, "range_multiplier": 1 },
+    "yagi_5_elmt": { "pattern": "yagi", "gain_dbi": 8, "beamwidth_deg": 40, "range_multiplier": 1 },
+    "log_periodic": { "pattern": "log_periodic", "gain_dbi": 3.5, "beamwidth_deg": 60, "range_multiplier": 1 },
+    "loop": { "pattern": "loop", "gain_dbi": 0, "beamwidth_deg": 90, "range_multiplier": 1 },
+    "doppler": { "pattern": "doppler", "gain_dbi": 0, "beamwidth_deg": 90, "range_multiplier": 1 },
+    "other": { "pattern": "other", "gain_dbi": 3, "beamwidth_deg": 90, "range_multiplier": 1 }
+  }
+}

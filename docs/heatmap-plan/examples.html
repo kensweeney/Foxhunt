@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Foxhunt heat map: plan examples</title>
+<style>
+  body { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; margin: 24px; color: #222; max-width: 1100px; }
+  h1 { margin-bottom: 4px; }
+  h2 { margin-top: 36px; border-bottom: 1px solid #ddd; padding-bottom: 4px; }
+  .row { display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-start; }
+  figure { margin: 0; width: 300px; }
+  figcaption { font-size: 13px; color: #555; margin-top: 6px; line-height: 1.4; }
+  canvas { border: 1px solid #ccc; background: #fafafa; display: block; }
+  table { border-collapse: collapse; font-size: 14px; margin-top: 8px; }
+  th, td { border: 1px solid #ccc; padding: 5px 10px; text-align: left; vertical-align: top; }
+  th { background: #f3f3f3; }
+  .note { font-size: 13px; color: #666; }
+  .flag { color: #a33; font-weight: 600; }
+  .legend { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #555; margin-top: 10px; }
+  .legend .bar { width: 220px; height: 12px; background: linear-gradient(to right, #ffffb2, #fecc5c, #fd8d3c, #e31a1c); border: 1px solid #ccc; }
+</style>
+</head>
+<body>
+
+<h1>Foxhunt heat map: plan examples</h1>
+<p class="note">Synthetic scene, not real data. Each map covers 30 miles, with the fox at the centre of the combined map (red cross). Blue dots are reporters, and short arrows show each reported bearing. Dashed rings mark the distance band for the reported signal, scaled by the antenna gain. Each map is scaled to its own peak, so the colours compare shape, not absolute value.</p>
+
+<h2>1. Antenna models</h2>
+<p class="note">Gain is in dBi. The distance factor scales the table's distance bands: a receive antenna with more gain than the 2.5 dBi reference hears the same signal from farther away. The factor is 10^((gain − 2.5) / 20). The beam width is an assumed typical value, not from the spec. The spread (σ) is the beam width divided by 2.355, and it's combined with the reported bearing uncertainty of 5 degrees. The table is generated from the same model the maps use.</p>
+<table id="models"></table>
+<div class="row" id="patterns" style="margin-top:16px"></div>
+
+<h2>2. Distance band for each reported signal (from HUNTER.md)</h2>
+<p class="note">The table is for a 2.5 dBi reference antenna. Each map multiplies these bands by its antenna's distance factor. Where the table's ranges overlap or leave gaps, the proposal below picks one band per S-unit. The <span class="flag">flagged</span> rows need your decision.</p>
+<table>
+  <tr><th>Signal</th><th>Mobile hunter (roof mag-mount)</th><th>Foot hunter (HT + Yagi)</th></tr>
+  <tr><td>S0 to S5</td><td>15 to 25 miles</td><td>8 to 15 miles for S0 to S4, see S5 below</td></tr>
+  <tr><td>S6 to S8</td><td>8 to 15 miles</td><td>3 to 8 miles for S5 to S7</td></tr>
+  <tr><td><span class="flag">S9</span></td><td><span class="flag">8 to 15 or 3 to 8 miles (the table lists S9 in both rows)</span></td><td><span class="flag">0.5 to 3 or 3 to 8 miles (the table lists S8 in both rows)</span></td></tr>
+  <tr><td>S9+10</td><td>3 to 8 miles</td><td>0.5 to 3 miles</td></tr>
+  <tr><td>S9+20 and S9+30</td><td>0.5 to 3 miles</td><td>under 0.5 miles</td></tr>
+  <tr><td>S9+40</td><td>under 0.5 miles</td><td>under 0.5 miles</td></tr>
+</table>
+<p class="note">The table's dBm values also disagree with the standard S-meter scale, where S9 is about -73 dBm. The bands above use S-units, so the dBm values don't change the maps.</p>
+
+<h2>3. One report per antenna model</h2>
+<p class="note">Each reporter is 10 miles west of the centre, reporting S6 from a mobile hunter (8 to 15 mile band before the gain factor). The bearing points east, at 90 degrees. The rings show how far the gain stretches or shrinks the band.</p>
+<div class="row" id="single"></div>
+
+<h2>4. Three reports combined</h2>
+<p class="note">Two Yagis and one loop, with bearings that cross on the fox. Each report's signal and antenna are chosen so the fox falls inside its gain-scaled band. The loop's reverse lobe, which points away from the fox, shows the front-back ambiguity a real hunt has to resolve.</p>
+<div class="row" id="combined"></div>
+<div class="legend"><span>Low</span><div class="bar"></div><span>High</span></div>
+
+<script>
+const EXTENT = 30;      // miles across each map
+const PX = 300;         // canvas pixels per side
+const DEG = Math.PI / 180;
+const REF_GAIN = 2.5;   // dBi, the reference antenna behind the HUNTER.md table
+const MEAS_SIGMA = 5;   // degrees, typical reported bearing uncertainty
+
+// Antenna models. "pattern" picks the shape; "hpbw" is the assumed beam width in degrees.
+const MODELS = {
+  omni_short_rubber_duck: { pattern: 'omni', gain: -6 },
+  omni_long_rubber_duck:  { pattern: 'omni', gain: -3 },
+  omni_high_quality:      { pattern: 'omni', gain: 0 },
+  omni_mobile:            { pattern: 'omni', gain: 3 },
+  omni_base_station:      { pattern: 'omni', gain: 6 },
+  yagi_2_elmt: { pattern: 'yagi', gain: 4,   hpbw: 70 },
+  yagi_3_elmt: { pattern: 'yagi', gain: 5.5, hpbw: 60 },
+  yagi_4_elmt: { pattern: 'yagi', gain: 7,   hpbw: 50 },
+  yagi_5_elmt: { pattern: 'yagi', gain: 8,   hpbw: 40 },
+  log_periodic: { pattern: 'log_periodic', gain: 3.5, hpbw: 60 },
+  loop:    { pattern: 'loop',    gain: 0, hpbw: 90 },
+  doppler: { pattern: 'doppler', gain: 0, hpbw: 90 },
+  other:   { pattern: 'other',   gain: REF_GAIN, hpbw: 90 },
+};
+
+function angDiff(a, b) { return ((a - b) % 360 + 540) % 360 - 180; }
+function gauss(d, sigma) { return Math.exp(-0.5 * (d / sigma) ** 2); }
+
+// Gain at cell bearing cb for a report at bearing b, with spread sigma (degrees).
+const PATTERNS = {
+  omni:         (cb, b, sigma) => 1,
+  yagi:         (cb, b, sigma) => gauss(angDiff(cb, b), sigma),
+  log_periodic: (cb, b, sigma) => gauss(angDiff(cb, b), sigma),
+  loop:         (cb, b, sigma) => Math.max(gauss(angDiff(cb, b), sigma), gauss(angDiff(cb, b + 180), sigma)),
+  doppler:      (cb, b, sigma) => Math.max(gauss(angDiff(cb, b), sigma), gauss(angDiff(cb, b + 180), sigma)),
+  other:        (cb, b, sigma) => gauss(angDiff(cb, b), sigma),
+};
+
+function spreadOf(model) {
+  const m = MODELS[model];
+  const antenna = m.hpbw ? m.hpbw / 2.355 : 0;
+  return Math.sqrt(antenna ** 2 + MEAS_SIGMA ** 2);
+}
+function distanceFactor(model) { return 10 ** ((MODELS[model].gain - REF_GAIN) / 20); }
+
+// Soft-edged band: 1 inside [dmin, dmax], falling off smoothly outside.
+function band(d, dmin, dmax) {
+  const soft = 0.4;
+  return (1 / (1 + Math.exp(-(d - dmin) / soft))) * (1 / (1 + Math.exp((d - dmax) / soft)));
+}
+
+// Heat at a map position (x east, y north, in miles) from one report.
+// r.band is the HUNTER.md range in miles for the reported signal, before the gain factor.
+function heat(x, y, r) {
+  const dx = x - r.x, dy = y - r.y;
+  const d = Math.hypot(dx, dy);
+  if (d < 0.05) return 0;
+  const cb = (Math.atan2(dx, dy) / DEG + 360) % 360;   // compass bearing from reporter to cell
+  const f = distanceFactor(r.model);
+  const pattern = PATTERNS[MODELS[r.model].pattern];
+  return pattern(cb, r.bearing, spreadOf(r.model)) * band(d, r.band[0] * f, r.band[1] * f);
+}
+
+const STOPS = [[0, [255, 255, 178]], [0.35, [254, 204, 92]], [0.65, [253, 141, 60]], [1, [227, 26, 28]]];
+function ramp(t) {
+  if (t < 0.02) return [0, 0, 0, 0];
+  for (let i = 1; i < STOPS.length; i++) {
+    if (t <= STOPS[i][0]) {
+      const [t0, c0] = STOPS[i - 1], [t1, c1] = STOPS[i];
+      const f = (t - t0) / (t1 - t0);
+      const c = c0.map((v, k) => v + (c1[k] - v) * f);
+      return [c[0], c[1], c[2], Math.round(255 * Math.min(1, t * 1.6))];
+    }
+  }
+  return [...STOPS[STOPS.length - 1][1], 255];
+}
+
+function toPx(x, y) { return [(x + EXTENT / 2) / EXTENT * PX, (EXTENT / 2 - y) / EXTENT * PX]; }
+
+function drawHeatMap(canvas, reports, fox) {
+  canvas.width = PX; canvas.height = PX;
+  const ctx = canvas.getContext('2d');
+  const values = new Float32Array(PX * PX);
+  let max = 0;
+  for (let py = 0; py < PX; py++) {
+    for (let px = 0; px < PX; px++) {
+      const x = (px + 0.5) / PX * EXTENT - EXTENT / 2;
+      const y = EXTENT / 2 - (py + 0.5) / PX * EXTENT;
+      let v = 0;
+      for (const r of reports) v += heat(x, y, r);
+      values[py * PX + px] = v;
+      if (v > max) max = v;
+    }
+  }
+  const img = ctx.createImageData(PX, PX);
+  for (let i = 0; i < values.length; i++) {
+    img.data.set(ramp(max ? values[i] / max : 0), i * 4);
+  }
+  ctx.putImageData(img, 0, 0);
+
+  // Scaled distance bands.
+  ctx.setLineDash([4, 4]);
+  ctx.strokeStyle = 'rgba(60,60,60,0.55)';
+  ctx.lineWidth = 1;
+  for (const r of reports) {
+    const [cx, cy] = toPx(r.x, r.y);
+    const f = distanceFactor(r.model);
+    for (const rad of r.band) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, rad * f / EXTENT * PX, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+  ctx.setLineDash([]);
+
+  // Reporters and their bearings.
+  for (const r of reports) {
+    const [cx, cy] = toPx(r.x, r.y);
+    const [ex, ey] = toPx(r.x + Math.sin(r.bearing * DEG) * 4, r.y + Math.cos(r.bearing * DEG) * 4);
+    ctx.strokeStyle = '#1a4fd6'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(ex, ey); ctx.stroke();
+    ctx.fillStyle = '#1a4fd6';
+    ctx.beginPath(); ctx.arc(cx, cy, 5, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.stroke();
+  }
+
+  if (fox) {
+    const [fx, fy] = toPx(fox.x, fox.y);
+    ctx.strokeStyle = '#d00'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(fx - 7, fy); ctx.lineTo(fx + 7, fy); ctx.moveTo(fx, fy - 7); ctx.lineTo(fx, fy + 7); ctx.stroke();
+  }
+}
+
+function drawPattern(canvas, model) {
+  canvas.width = PX; canvas.height = PX;
+  const ctx = canvas.getContext('2d');
+  const cx = PX / 2, cy = PX / 2, R = PX * 0.42;
+  const sigma = spreadOf(model);
+  const pattern = PATTERNS[MODELS[model].pattern];
+  ctx.strokeStyle = '#ddd'; ctx.lineWidth = 1;
+  for (const f of [0.25, 0.5, 0.75, 1]) { ctx.beginPath(); ctx.arc(cx, cy, R * f, 0, Math.PI * 2); ctx.stroke(); }
+  ctx.beginPath(); ctx.moveTo(cx, cy - R); ctx.lineTo(cx, cy + R); ctx.moveTo(cx - R, cy); ctx.lineTo(cx + R, cy); ctx.stroke();
+  ctx.fillStyle = '#666'; ctx.font = '12px sans-serif'; ctx.fillText('N', cx - 4, cy - R - 4);
+  ctx.beginPath();
+  for (let a = 0; a <= 360; a += 1) {
+    const g = pattern(a, 0, sigma);
+    const x = cx + R * g * Math.sin(a * DEG), y = cy - R * g * Math.cos(a * DEG);
+    if (a === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(142,68,173,0.35)'; ctx.fill();
+  ctx.strokeStyle = '#8e44ad'; ctx.lineWidth = 2; ctx.stroke();
+}
+
+function figure(container, canvas, caption) {
+  const f = document.createElement('figure');
+  f.append(canvas);
+  const c = document.createElement('figcaption');
+  c.innerHTML = caption;
+  f.append(c);
+  container.append(f);
+}
+
+// 1. Model table and pattern plots
+const modelTable = document.getElementById('models');
+modelTable.innerHTML = '<tr><th>Antenna type</th><th>Gain (dBi)</th><th>Shape</th><th>Beam width</th><th>Distance factor</th></tr>' +
+  Object.entries(MODELS).map(([name, m]) => {
+    const beam = m.hpbw ? `${m.hpbw}°` : 'all directions';
+    const shape = { omni: 'Omni (any direction)', yagi: 'Single lobe', log_periodic: 'Single lobe', loop: 'Figure eight', doppler: 'Figure eight', other: 'Wide lobe' }[m.pattern];
+    return `<tr><td>${name}</td><td>${m.gain > 0 ? '+' : ''}${m.gain}</td><td>${shape}</td><td>${beam}</td><td>${distanceFactor(name).toFixed(2)}×</td></tr>`;
+  }).join('');
+
+const patterns = document.getElementById('patterns');
+for (const [model, caption] of [
+  ['omni_short_rubber_duck', 'Omni, −6 dBi. Same gain in every direction, so a report limits distance only. Lowest range.'],
+  ['yagi_2_elmt', 'Yagi, 2 elements, +4 dBi. Widest single lobe of the Yagis.'],
+  ['yagi_5_elmt', 'Yagi, 5 elements, +8 dBi. Narrowest lobe, longest range.'],
+  ['log_periodic', 'Log periodic, +3.5 dBi. A single lobe.'],
+  ['loop', 'Loop, 0 dBi. Figure eight: lobes both ways along the axis, with nulls at 90 degrees.'],
+  ['other', 'Other, reference gain. Wide lobe.'],
+]) {
+  const c = document.createElement('canvas');
+  drawPattern(c, model);
+  figure(patterns, c, `<b>${model}</b><br>${caption}`);
+}
+
+// 2. One report per antenna model, all at S6 mobile (8 to 15 miles before the gain factor)
+const single = document.getElementById('single');
+for (const model of ['omni_short_rubber_duck', 'omni_base_station', 'yagi_2_elmt', 'yagi_5_elmt', 'log_periodic', 'loop']) {
+  const c = document.createElement('canvas');
+  drawHeatMap(c, [{ x: -10, y: 0, bearing: 90, model, band: [8, 15] }], null);
+  const f = distanceFactor(model);
+  figure(single, c, `<b>${model}</b><br>Band ${(8 * f).toFixed(1)} to ${(15 * f).toFixed(1)} miles (×${f.toFixed(2)}).`);
+}
+
+// 3. Combined: two Yagis and a loop, bearings crossing on the fox at (0, 0)
+const combined = document.getElementById('combined');
+const c3 = document.createElement('canvas');
+drawHeatMap(c3, [
+  { x: -10, y: 0, bearing: 90, model: 'yagi_3_elmt', band: [3, 8] },     // S9+10 on a mobile hunter
+  { x: 10, y: -6, bearing: 301, model: 'yagi_2_elmt', band: [8, 15] },   // S6
+  { x: 0, y: -9, bearing: 0, model: 'loop', band: [8, 15] },             // S6
+], { x: 0, y: 0 });
+figure(combined, c3, '<b>Summed heat</b><br>The bright spot is where the bearings agree, on the fox (red cross). The loop\'s reverse lobe, to the south, is a weaker false area.');
+</script>
+</body>
+</html>

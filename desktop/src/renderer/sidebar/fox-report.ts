@@ -1,6 +1,7 @@
 import type { Map as MapLibreMap, MapMouseEvent } from 'maplibre-gl';
 import { writeFoxhunt } from '../api';
 import { FOX_REPORT_URL } from '../config';
+import { antennaOptions, loadAntennaConfig } from '../antennas';
 import { el } from '../dom';
 import { refreshFoxhunt } from '../foxhunt';
 import { getCallSign } from '../station';
@@ -32,6 +33,9 @@ export function mountFoxReport(container: HTMLElement, map: MapLibreMap): void {
     el('option', { value: '', textContent: 'Select…' }),
     ...SIGNAL_STRENGTHS.map((value) => el('option', { value, textContent: value })),
   ]);
+
+  const antennaSelect = el('select', { required: true }, [el('option', { value: 'other', textContent: 'other' })]);
+  void loadAntennaConfig().then((config) => antennaSelect.replaceChildren(...antennaOptions(config, 'other')));
 
   const latInput = el('input', {
     type: 'number',
@@ -88,6 +92,7 @@ export function mountFoxReport(container: HTMLElement, map: MapLibreMap): void {
 
   const form = el('form', { className: 'fox-form' }, [
     el('h2', { textContent: 'Fox Report' }),
+    el('label', {}, ['Antenna', antennaSelect]),
     el('label', {}, ['Bearing (degrees)', bearingInput]),
     el('label', {}, ['Signal strength (S)', signalSelect]),
     el('div', { className: 'location-row' }, [
@@ -138,6 +143,7 @@ export function mountFoxReport(container: HTMLElement, map: MapLibreMap): void {
       protocol: 'foxhunt,v2',
       team: { name: callSign, callsigns: [callSign] },
       obs_time: now,
+      antenna_type: antennaSelect.value,
       bearing_valid: true,
       bearing: bearingDegrees,
       reference: 'magnetic',
@@ -160,6 +166,7 @@ export function mountFoxReport(container: HTMLElement, map: MapLibreMap): void {
       if (!response.ok) throw new Error(`server responded ${response.status}`);
 
       form.reset();
+      antennaSelect.value = 'other';
       dialog.close();
       error.textContent = '';
       status.textContent = `Fox report sent for ${callSign}`;

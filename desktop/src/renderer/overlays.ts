@@ -23,16 +23,6 @@ export const foxhuntOverlay: Overlay = {
   opacity: 0.9,
 };
 
-export const foxhuntBearingsOverlay: Overlay = {
-  id: 'foxhunt-bearings',
-  name: 'Fox bearings',
-  kind: 'fill',
-  color: '#8e44ad',
-  data: { type: 'FeatureCollection', features: [] },
-  visible: true,
-  opacity: 0.2,
-};
-
 export const aprsOverlay: Overlay = {
   id: 'aprs',
   name: 'APRS',
@@ -44,7 +34,7 @@ export const aprsOverlay: Overlay = {
   opacity: 0.9,
 };
 
-export const overlays: Overlay[] = [foxhuntBearingsOverlay, foxhuntOverlay, aprsOverlay];
+export const overlays: Overlay[] = [foxhuntOverlay, aprsOverlay];
 
 function layerSpec(overlay: Overlay): LayerSpecification {
   const id = `overlay-${overlay.id}`;

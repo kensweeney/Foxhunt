@@ -15,7 +15,7 @@ function reportBody(overrides: Record<string, unknown> = {}): Record<string, unk
     protocol: 'foxhunt,v2',
     team: { name: 'W1AW', callsigns: ['W1AW'] },
     obs_time: new Date().toISOString(),
-    antenna_type: 'yagi',
+    antenna_type: 'yagi_3_elmt',
     bearing_valid: true,
     bearing: 123.4,
     bearing_uncertainty_deg: 15,

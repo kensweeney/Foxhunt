@@ -30,7 +30,7 @@ export interface FoxReportInput {
   protocol: 'foxhunt,v2';
   team: Team;
   obs_time: string;
-  antenna_type?: 'yagi' | 'loop' | 'doppler' | 'omni' | 'log_periodic' | 'other';
+  antenna_type?: string;   // a key in server/config/antennas.json
   bearing_valid: boolean;
   bearing: number;
   bearing_uncertainty_deg?: number;

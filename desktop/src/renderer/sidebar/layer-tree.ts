@@ -1,8 +1,8 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import { el } from '../dom';
 import { BASEMAPS } from '../map';
-import { foxhuntBearingsOverlay, overlays, syncOverlays } from '../overlays';
-import { wedgeSettingsRows } from './wedge-settings';
+import { foxhuntOverlay, overlays, syncOverlays } from '../overlays';
+import { heatOpacityRow } from './heat-settings';
 
 export function mountLayerTree(container: HTMLElement, map: MapLibreMap): void {
   const basemapGroup = el('div', { className: 'group' }, [
@@ -49,7 +49,7 @@ export function mountLayerTree(container: HTMLElement, map: MapLibreMap): void {
           },
         }),
       ]);
-      return overlay === foxhuntBearingsOverlay ? [row, ...wedgeSettingsRows()] : [row];
+      return overlay === foxhuntOverlay ? [row, heatOpacityRow()] : [row];
     }),
   ]);
 

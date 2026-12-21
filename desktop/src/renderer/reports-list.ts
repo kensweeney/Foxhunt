@@ -1,11 +1,11 @@
 import { writeFoxhunt } from './api';
 import { FOX_REPORT_URL } from './config';
 import { el } from './dom';
+import { antennaOptions, loadAntennaConfig } from './antennas';
 import { SIGNAL_STRENGTHS, type FoxReportBody, type StoredReport } from '../shared/foxhunt';
 
 const CALL_SIGN_PATTERN = /^[A-Z0-9/-]{3,12}$/;
 
-const ANTENNA_TYPES = ['yagi', 'loop', 'doppler', 'omni', 'log_periodic', 'other'] as const;
 const CONFIDENCE_LEVELS = ['low', 'medium', 'high'] as const;
 const GPS_STATUSES = ['captured', 'stale', 'none'] as const;
 const LOCATION_SOURCES = ['gps', 'network', 'manual', 'none'] as const;
@@ -124,7 +124,8 @@ function openEditor(report: StoredReport, onSaved: () => void): void {
   const uncertaintyInput = numberInput(report.bearing_uncertainty_deg, { min: 0, max: 180 });
   const coverageInput = numberInput(report.bearing_coverage_deg, { min: 0, max: 360 });
   const compassInput = numberInput(report.compass_accuracy_deg, { min: 0, max: 180 });
-  const antennaSelect = selectOf(ANTENNA_TYPES, report.antenna_type, false);
+  const antennaSelect = el('select', {}, [el('option', { value: '', textContent: 'Not set', selected: !report.antenna_type })]);
+  void loadAntennaConfig().then((config) => antennaSelect.append(...antennaOptions(config, report.antenna_type)));
   const confidenceSelect = selectOf(CONFIDENCE_LEVELS, report.confidence, false);
 
   // Signal and location
