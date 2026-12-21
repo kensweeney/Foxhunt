@@ -390,4 +390,6 @@ All data the project stores or exchanges is JSON or plain UTF-8 text. Binary pay
 
 ## License
 
+Copyright (C) 2026 Ken Sweeney (AC3DH)
+
 Foxhunt is licensed under the GNU General Public License v3.0. See [LICENSE](LICENSE).
