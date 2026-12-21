@@ -1,0 +1,41 @@
+# Learn more https://docs.github.com/en/get-started/getting-started-with-git/ignoring-files
+
+# dependencies
+node_modules/
+
+# build output
+out/
+dist/
+*.tsbuildinfo
+
+# local data: the server database and its WAL files
+data/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+
+# certificates and private keys
+*.pem
+*.key
+*.p12
+*.pfx
+
+# local env files
+.env
+.env.*
+!.env.example
+
+# local Claude Code settings
+.claude/settings.local.json
+
+# logs
+*.log
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+# editors and OS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
