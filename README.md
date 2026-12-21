@@ -387,3 +387,7 @@ All data the project stores or exchanges is JSON or plain UTF-8 text. Binary pay
 
 - `docs/geo-data-server-plan.md`: the full server plan, the foxhunt API, the client integration plan, and the open decisions.
 - `AGENTS.md`: guidance for the Expo app.
+
+## License
+
+Foxhunt is licensed under the GNU General Public License v3.0. See [LICENSE](LICENSE).
