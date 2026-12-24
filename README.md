@@ -5,8 +5,11 @@ A monorepo with three parts:
 | Folder | What it is | Status |
 |--------|-----------|--------|
 | `desktop/` | Electron map client using MapLibre GL JS and OpenFreeMap, with APRS-IS and foxhunt tools | Working |
-| `server/` | Fastify + SQLite backend that stores foxhunt reports, serves them as GeoJSON, and serves the mobile page | Working (API key on writes, optional HTTPS) |
-| `mobile/` | Phone web page (HTML and JavaScript) for the foxhunt map and reports, served by `server/` | Working |
+| `server/` | Fastify + SQLite backend that stores foxhunt reports and APRS stations, serves them as GeoJSON, and serves the phone and admin pages | Working (API keys on writes, HTTPS for phones and admin) |
+| `mobile/` | Phone web page (HTML and JavaScript) for the foxhunt map, reports, and APRS, served by `server/` | Working |
+| `admin/` | Admin web page at `/admin/` for listing, editing, and deleting reports | Working |
+| `docker/` | Docker image for the server, with release and HTTPS instructions | Working |
+| `shared/` | Heat map model used by the phone page and the desktop app | Working |
 
 Design documents live in `docs/`:
 - `docs/geo-data-server-plan.md`: the server plan, API design, foxhunt API, and the open decisions.
@@ -15,18 +18,20 @@ Design documents live in `docs/`:
 
 - Node.js 24 or newer (the server uses the built-in `node:sqlite` module and requires `>=24`).
 - npm.
+- Docker, for running the server in a container (optional). See [Docker](#docker).
 - Windows 11 is the platform used so far. The desktop app is Electron, so macOS and Linux should also work, but this has not been tested.
 - Network access to `tiles.openfreemap.org` (map tiles) and `rotate.aprs2.net:14580` (APRS-IS).
 
 ## Quick start
 
-Run the server and the desktop app in two terminals. The server requires an API key for writes, so set `FOXHUNT_API_KEY` first.
+Run the server and the desktop app in two terminals. The server needs two keys before it starts: `FOXHUNT_API_KEY` for the apps and `FOXHUNT_ADMIN_API_KEY` for the admin page. They must differ.
 
 ```bash
 # Terminal 1: foxhunt server on http://localhost:8080 (all interfaces)
 cd server
 npm install
 export FOXHUNT_API_KEY=choose-a-long-random-value   # PowerShell: $env:FOXHUNT_API_KEY = "..."
+export FOXHUNT_ADMIN_API_KEY=a-different-long-random-value
 npm run dev
 
 # Terminal 2: desktop map client
@@ -40,7 +45,7 @@ Electron fails to start with `Cannot read properties of undefined (reading 'when
 - PowerShell: `$env:ELECTRON_RUN_AS_NODE = $null`
 - bash: `unset ELECTRON_RUN_AS_NODE`
 
-The phone page is served by the same server. See [Mobile page](#mobile-page-mobile).
+The phone page is served by the same server, but phones need HTTPS for location and the compass, and the admin page only accepts changes over HTTPS. For that, see [Public HTTPS setup](#public-https-setup) or [Docker](#docker).
 
 ## Desktop app (`desktop/`)
 
@@ -188,6 +193,7 @@ The admin page lists every report, with **Edit**, **Delete**, and **Reset all**.
 ```bash
 npm run dev         # watch mode with tsx
 npm start           # run once
+npm run build       # compile to dist/ (used by the Docker image)
 npm test            # vitest
 npm run typecheck   # tsc --noEmit
 ```
@@ -341,27 +347,17 @@ A phone page with a full-screen MapLibre map, the foxhunt reporters and bearing 
 
 ### Docker
 
-The `docker/` folder builds the server into an image. The image runs the server on port 8080, and on 443 when TLS is configured. The database is kept in a named volume.
+The `docker/` folder builds the server into an image. It runs the server on port 8080 (HTTP) and port 443 (HTTPS). HTTPS needs a certificate, which is set up in [`docker/README.md`](docker/README.md).
 
-1. Copy `docker/foxhunt.env.example` to `docker/foxhunt.env`, and set `FOXHUNT_API_KEY` and `FOXHUNT_ADMIN_API_KEY` to two different long random values. Do not commit the copy.
-2. From the `docker/` folder, start the server:
-
-   ```powershell
-   cd C:Userskenswdevmap_appdocker
-   docker compose up -d --build
-   ```
-
-3. Check it with `curl http://localhost:8080/health`. The container's health status shows in `docker ps`.
-
-For HTTPS, copy the certificate files to `docker/certs/` and uncomment the `certs` volume and the `TLS_*` lines in `docker-compose.yml`. Then forward port 443 to the host as before.
-
-Build from the repository root, not from `docker/`, so the image can reach `server/`, `mobile/`, and `shared/`:
+Build from the repository root, so the image can reach `server/`, `admin/`, `mobile/`, and `shared/`:
 
 ```powershell
 docker build -f docker/Dockerfile -t foxhunt-server .
 ```
 
-`docker/Dockerfile.dockerignore` keeps secrets, local data, and the desktop app out of the image.
+Then follow [`docker/README.md`](docker/README.md) to set up HTTPS, write `docker/foxhunt.env`, and run the container. Release steps are in [`docker/RELEASE.md`](docker/RELEASE.md).
+
+`.dockerignore` at the repository root keeps secrets, local data, and the desktop app out of the image.
 
 ### Public HTTPS setup
 
@@ -381,7 +377,7 @@ These steps are for the operator's network; nothing here is automated except the
    New-NetFirewallRule -DisplayName "Foxhunt HTTPS (TCP 443)" -Direction Inbound -Protocol TCP -LocalPort 443 -Action Allow -Profile Any
    ```
 
-4. Start the server from an elevated PowerShell with `server/scripts/start-foxhunt.ps1`. Port 443 needs elevation. The script stops any earlier server, reads `FOXHUNT_API_KEY` from the User or Machine environment, sets `PORT`, `HTTPS_PORT`, and the TLS paths, and starts the server detached with logs in `%TEMP%`. Run it without elevation and it will fail on port 443.
+4. Start the server from an elevated PowerShell with `server/scripts/start-foxhunt.ps1`. Port 443 needs elevation. The script stops any earlier server, reads `FOXHUNT_API_KEY` and `FOXHUNT_ADMIN_API_KEY` from the User or Machine environment, sets `PORT`, `HTTPS_PORT`, and the TLS paths, and starts the server detached with logs in `%TEMP%`. Run it without elevation and it will fail on port 443.
 5. Open `https://ac3dh.ampr.org/` on a phone off the home network. Reads should work without a key. Sending a report prompts for the key.
 
 Keep the API key out of the repository and out of chat logs. If it has been shared, rotate it and restart the server with the new value.
@@ -394,6 +390,7 @@ Migrations in `server/migrations/` run in filename order at startup:
 - `002_settings.sql` and `003_wedge_width_setting.sql` create the settings row, which `006_rename_foxhunt_settings.sql` renames to `foxhunt_settings`.
 - `004` also creates `fox_teams` for the team registry.
 - `005_optional_report_fields.sql` and `007_antenna_types.sql` rebuild `fox_reports` to make some fields optional and to change the antenna types.
+- `008_aprs_stations.sql` creates the `aprs_stations` table for the server's APRS collector.
 
 The `fox_reports` table holds one row per bearing report, in the format of the schema in `server/schemas/foxhunt-bearing-report.schema.json`. Team names and call signs are stored as text, with the call signs as a JSON array. Indexes cover team and time, time alone, and position.
 
@@ -429,7 +426,7 @@ server/
   schemas/
     foxhunt-bearing-report.schema.json   the report format the API accepts
   migrations/
-    001_init.sql through 007_antenna_types.sql
+    001_init.sql through 008_aprs_stations.sql
   test/
     app.test.ts         HTTP tests against an in-memory database
     antennas.test.ts    antenna config checks and the endpoint
