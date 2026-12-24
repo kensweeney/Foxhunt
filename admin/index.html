@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'"
+  >
+  <title>Foxhunt admin</title>
+  <link rel="stylesheet" href="admin.css">
+</head>
+<body>
+  <header class="topbar">
+    <span class="title">Foxhunt admin</span>
+    <span id="status" class="status" role="status" hidden><span id="status-text"></span><button type="button" id="status-dismiss" class="dismiss" aria-label="Dismiss message">×</button></span>
+    <button type="button" id="refresh">Refresh</button>
+    <button type="button" id="key-button">Admin key</button>
+    <button type="button" id="reset-button" class="danger">Reset all</button>
+  </header>
+
+  <p id="https-notice" class="notice" hidden>Changes are only accepted over HTTPS. Open this page at an https:// address to edit reports.</p>
+
+  <main>
+    <table class="reports">
+      <thead>
+        <tr><th>Team</th><th>Bearing</th><th>Signal</th><th>Antenna</th><th>Position</th><th>Reported</th><th></th></tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <p id="empty" class="hint" hidden>No reports.</p>
+  </main>
+
+  <dialog id="edit-dialog">
+    <form id="edit-form" method="dialog" class="sheet">
+      <h2>Edit report</h2>
+      <div class="row">
+        <label>Team name <input id="team-name" type="text" maxlength="40" required></label>
+        <label>Call signs <input id="team-callsigns" type="text" required placeholder="W1AW, K3ABC"></label>
+      </div>
+      <label>Reported (local time) <input id="obs-time" type="datetime-local" step="1" required></label>
+      <div class="row">
+        <label>Bearing (degrees) <input id="bearing" type="number" min="0" max="359.9" step="0.1" required></label>
+        <label>Bearing source
+          <select id="bearing-source">
+            <option value="compass">compass</option>
+            <option value="manual">manual</option>
+            <option value="gps_track">gps_track</option>
+            <option value="gyro">gyro</option>
+          </select>
+        </label>
+      </div>
+      <div class="row">
+        <label>Reference
+          <select id="reference">
+            <option value="magnetic">magnetic</option>
+            <option value="true">true</option>
+          </select>
+        </label>
+        <label>Uncertainty ± (deg) <input id="uncertainty" type="number" min="0" max="180" step="any" placeholder="Not set"></label>
+      </div>
+      <div class="row">
+        <label>Coverage (deg) <input id="coverage" type="number" min="0" max="360" step="any" placeholder="Not set"></label>
+        <label>Compass error (deg) <input id="compass" type="number" min="0" max="180" step="any" placeholder="Not set"></label>
+      </div>
+      <div class="row">
+        <label>Antenna <select id="antenna"></select></label>
+        <label>Confidence
+          <select id="confidence">
+            <option value="">Not set</option>
+            <option value="low">low</option>
+            <option value="medium">medium</option>
+            <option value="high">high</option>
+          </select>
+        </label>
+      </div>
+      <label>Signal strength (S) <select id="signal" required></select></label>
+      <div class="row">
+        <label>Latitude <input id="lat" type="number" min="-90" max="90" step="any" required></label>
+        <label>Longitude <input id="lon" type="number" min="-180" max="180" step="any" required></label>
+      </div>
+      <div class="row">
+        <label>Location source
+          <select id="location-source">
+            <option value="gps">gps</option>
+            <option value="network">network</option>
+            <option value="manual">manual</option>
+            <option value="none">none</option>
+          </select>
+        </label>
+        <label>GPS status
+          <select id="gps-status">
+            <option value="">Not set</option>
+            <option value="captured">captured</option>
+            <option value="stale">stale</option>
+            <option value="none">none</option>
+          </select>
+        </label>
+      </div>
+      <div class="row">
+        <label>GPS accuracy (m) <input id="gps-accuracy" type="number" min="0" step="any" placeholder="Not set"></label>
+        <label>GPS time (local) <input id="gps-time" type="datetime-local" step="1" required></label>
+      </div>
+      <p id="edit-error" class="error"></p>
+      <div class="actions">
+        <button type="button" id="edit-cancel">Cancel</button>
+        <button type="submit" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="key-dialog">
+    <form id="key-form" method="dialog" class="sheet">
+      <h2>Admin key</h2>
+      <p class="hint">Needed to change or delete reports. Kept for this browser session only.</p>
+      <label>Key <input id="key-input" type="password" autocomplete="off" required></label>
+      <p id="key-error" class="error"></p>
+      <div class="actions">
+        <button type="submit" value="cancel" formnovalidate>Cancel</button>
+        <button type="submit" value="save" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="admin.js"></script>
+</body>
+</html>

@@ -32,13 +32,15 @@
       </svg>
     </button>
 
+    <button type="button" id="aprs-button" class="aprs" aria-pressed="false" title="Show APRS stations">APRS</button>
+
     <div id="pick-banner" class="pick-banner" hidden>
       <span>Tap the map to set the location</span>
       <button type="button" id="pick-cancel">Cancel</button>
     </div>
 
     <button type="button" id="report-button" class="fab">Fox Report</button>
-    <p id="status" class="status" role="status"></p>
+    <p id="status" class="status" role="status" hidden><span id="status-text"></span><button type="button" id="status-dismiss" class="dismiss" aria-label="Dismiss message">×</button></p>
 
     <dialog id="report-dialog">
       <form id="report-form" method="dialog" class="sheet">

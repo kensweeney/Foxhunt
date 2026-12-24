@@ -101,7 +101,7 @@ describe('GET /v1/foxhunt/antennas', () => {
 
   beforeEach(async () => {
     db = openDatabase(':memory:');
-    app = buildApp(db, { apiKey: 'test-key-0123456789' });
+    app = buildApp(db, { apiKey: 'test-key-0123456789', adminApiKey: 'test-admin-key-0123456789' });
     await app.ready();
   });
 

@@ -39,3 +39,7 @@ yarn-error.*
 Thumbs.db
 .vscode/
 .idea/
+
+# Docker: local env file and HTTPS certificates
+docker/foxhunt.env
+docker/certs/

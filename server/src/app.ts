@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import cors from '@fastify/cors';
 import fastifyStatic from '@fastify/static';
-import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
+import Fastify, { type FastifyError, type FastifyInstance, type FastifyRequest } from 'fastify';
 import type { DatabaseSync } from 'node:sqlite';
 import {
   CORS_ORIGINS,
@@ -32,6 +32,8 @@ import {
 import { deleteTeam, listTeams, upsertTeam } from './teams.js';
 import { getSettings, updateSettings, type FoxhuntSettings } from './settings.js';
 import { loadAntennaConfig } from './antennas.js';
+import type { AreaOfInterest } from './area.js';
+import { listStations } from './aprs-store.js';
 
 const ANTENNA_CONFIG = loadAntennaConfig(new URL('../config/antennas.json', import.meta.url));
 
@@ -82,12 +84,21 @@ const settingsBodySchema = {
 export interface BuildOptions {
   logger?: boolean;
   apiKey: string;
+  adminApiKey: string;
+  areaOfInterest?: AreaOfInterest | null;
+  // APRS client status for /info, and how long stations are kept for the APRS endpoint.
+  aprsStatus?: () => { enabled: boolean; connected: boolean };
+  aprsRetentionMs?: number;
+  // Admin changes are only accepted over HTTPS, so the admin key is never sent in clear. Tests turn this off.
+  requireHttpsForAdmin?: boolean;
   https?: { cert: Buffer; key: Buffer; passphrase?: string } | null;
 }
 
 const WRITE_METHODS = new Set(['POST', 'PUT', 'DELETE']);
 const MOBILE_DIR = fileURLToPath(new URL('../../mobile', import.meta.url));
 const SHARED_DIR = fileURLToPath(new URL('../../shared', import.meta.url));
+const ADMIN_DIR = fileURLToPath(new URL('../../admin', import.meta.url));
+const ADMIN_PATH_PREFIX = '/v1/foxhunt/admin/';
 
 export function buildApp(db: DatabaseSync, options: BuildOptions): FastifyInstance {
   const app = Fastify({
@@ -100,8 +111,12 @@ export function buildApp(db: DatabaseSync, options: BuildOptions): FastifyInstan
   app.register(fastifyStatic, { root: MOBILE_DIR, prefix: '/' });
   // The heat map model is shared with the desktop app, so the phone page loads it from here.
   app.register(fastifyStatic, { root: SHARED_DIR, prefix: '/shared/', decorateReply: false });
+  // The admin page. Its changes go through the admin routes below.
+  app.register(fastifyStatic, { root: ADMIN_DIR, prefix: '/admin/', decorateReply: false });
+  app.get('/admin', async (_request, reply) => reply.redirect('/admin/'));
 
   app.addHook('onRequest', async (request) => {
+    if (request.url.startsWith(ADMIN_PATH_PREFIX)) return checkAdmin(request, options);
     if (!WRITE_METHODS.has(request.method)) return;
     if (!keyMatches(request.headers['x-api-key'], options.apiKey)) {
       throw new ApiError(401, 'unauthorized', 'Missing or invalid X-Api-Key header');
@@ -135,7 +150,40 @@ export function buildApp(db: DatabaseSync, options: BuildOptions): FastifyInstan
     nodeVersion: process.version,
     uptimeSeconds: Math.round(process.uptime()),
     reportCount: countReports(db),
+    areaOfInterest: options.areaOfInterest ?? null,
+    aprs: options.aprsStatus ? options.aprsStatus() : { enabled: false, connected: false },
   }));
+
+  // APRS stations heard within the retention period, as GeoJSON points.
+  // Without since, every station in the retention period. With since, only those heard after it.
+  // as_of is the server time the answer was made, for the client to ask from next time.
+  app.get<{ Querystring: { since?: string } }>('/v1/foxhunt/aprs', async (request) => {
+    const retentionMs = options.aprsRetentionMs ?? 30 * 60_000;
+    const asOf = new Date().toISOString();
+    const windowStart = new Date(Date.now() - retentionMs).toISOString();
+    const since = request.query.since ? parseSince(request.query.since) : windowStart;
+    const stations = listStations(db, since > windowStart ? since : windowStart);
+    return {
+      as_of: asOf,
+      retention_seconds: retentionMs / 1000,
+      type: 'FeatureCollection',
+      features: stations.map((station) => ({
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: [station.lon, station.lat] },
+        properties: {
+          call: station.call,
+          path: station.path,
+          symbol: station.symbol,
+          course: station.course,
+          speed_knots: station.speed_knots,
+          altitude_ft: station.altitude_ft,
+          comment: station.comment,
+          timestamp: station.timestamp,
+          last_heard: station.last_heard,
+        },
+      })),
+    };
+  });
 
   app.get('/mobile', (_request, reply) => reply.sendFile('index.html'));
 
@@ -194,6 +242,26 @@ export function buildApp(db: DatabaseSync, options: BuildOptions): FastifyInstan
 
   app.delete('/v1/foxhunt/reports', async () => ({ deleted: deleteAllReports(db) }));
 
+  // Admin changes: same operations as the reports above, behind the admin key.
+  app.put<{ Params: { id: string }; Body: FoxReportInput }>(
+    '/v1/foxhunt/admin/reports/:id',
+    { schema: { body: reportBodySchema } },
+    async (request) => {
+      const report = updateReport(db, request.params.id, request.body);
+      if (!report) throw new ApiError(404, 'report_not_found', 'No report with that id');
+      return report;
+    },
+  );
+
+  app.delete<{ Params: { id: string } }>('/v1/foxhunt/admin/reports/:id', async (request, reply) => {
+    if (!deleteReport(db, request.params.id)) {
+      throw new ApiError(404, 'report_not_found', 'No report with that id');
+    }
+    return reply.code(204).send();
+  });
+
+  app.delete('/v1/foxhunt/admin/reports', async () => ({ deleted: deleteAllReports(db) }));
+
   app.get('/v1/foxhunt/teams', async () => ({ teams: listTeams(db) }));
 
   app.get('/v1/foxhunt/antennas', async () => ANTENNA_CONFIG);
@@ -220,6 +288,16 @@ export function buildApp(db: DatabaseSync, options: BuildOptions): FastifyInstan
 
 function errorBody(code: string, message: string): { error: { code: string; message: string } } {
   return { error: { code, message } };
+}
+
+// Admin requests must come over HTTPS (unless turned off) and carry the admin key.
+function checkAdmin(request: FastifyRequest, options: BuildOptions): void {
+  if (options.requireHttpsForAdmin !== false && request.protocol !== 'https') {
+    throw new ApiError(403, 'https_required', 'Admin changes are only accepted over HTTPS');
+  }
+  if (!keyMatches(request.headers['x-admin-api-key'], options.adminApiKey)) {
+    throw new ApiError(401, 'unauthorized', 'Missing or invalid X-Admin-Api-Key header');
+  }
 }
 
 function keyMatches(provided: string | string[] | undefined, expected: string): boolean {

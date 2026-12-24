@@ -1,0 +1,23 @@
+# Runs the Foxhunt server with its database in a named volume.
+# Start from the docker/ folder:  docker compose up -d --build
+services:
+  foxhunt:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: foxhunt-server
+    env_file: foxhunt.env          # FOXHUNT_API_KEY=... (copy foxhunt.env.example, not committed)
+    ports:
+      - "8080:8080"                # HTTP, for the desktop app and local use
+      - "443:443"                  # HTTPS, for phones, once TLS is configured below
+    volumes:
+      - foxhunt-data:/app/server/data
+      # HTTPS: mount the certificate folder read-only and point the server at the files.
+      - ./certs:/certs:ro
+    environment:
+      TLS_CERT_PATH: /certs/fullchain.pem
+      TLS_KEY_PATH: /certs/privkey.pem
+    restart: unless-stopped
+
+volumes:
+  foxhunt-data:

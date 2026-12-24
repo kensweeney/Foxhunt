@@ -159,6 +159,10 @@ Values are in `server/src/config.ts` unless noted as an environment variable.
 | Setting | Value |
 |---------|-------|
 | `FOXHUNT_API_KEY` (env, required) | Key that writes must send in `X-Api-Key`. The server does not start without it. |
+| `FOXHUNT_CENTRE` and `FOXHUNT_RADIUS_KM` (env, optional) | Area of interest for APRS: a Maidenhead locator for the centre (2, 4, 6, or 8 characters, such as `FM29` or `FM29kv`) and a radius in km (above 0, at most 2000). Set both or neither. The current value shows in `GET /info`. |
+| `APRS_DATA_RETENTION` (env, optional) | How long APRS stations are kept, such as `30m`, `6h`, or `2d`. Default `30m`. |
+| `FOXHUNT_DATA_RETENTION` (env, optional) | How long bearing reports are kept, in the same format. Unset keeps them until deleted. Old reports are deleted at startup and every five minutes. |
+| `FOXHUNT_ADMIN_API_KEY` (env, required) | Key that admin changes must send in `X-Admin-Api-Key`. Must differ from `FOXHUNT_API_KEY`. The server does not start without it. |
 | `PORT` (env) | HTTP listen port, for the desktop app and local use. Default `8080`. |
 | `HTTPS_PORT` (env) | HTTPS listen port, used only when TLS is set. Default `443`. |
 | `TLS_CERT_PATH`, `TLS_KEY_PATH` (env, optional) | PEM certificate chain and key files. Set both or neither. When set, the server also listens on HTTPS. |
@@ -169,6 +173,15 @@ Values are in `server/src/config.ts` unless noted as an environment variable.
 | Heat map model | `shared/heatmap/model.js`, used by the phone and desktop |
 | Max bbox span | 10° per axis |
 | Default time window | 24 hours |
+
+### Admin page
+
+The admin page lists every report, with **Edit**, **Delete**, and **Reset all**. It has the same editing fields as the desktop editor. It is served at `/admin/` on the server, for example `https://ac3dh.ampr.org/admin/`.
+
+- Changes need the admin key, which is separate from the key the phone and desktop apps use. The page asks for it once per browser session, and keeps it in session storage.
+- Changes are only accepted over HTTPS. Over plain HTTP the server returns `403 https_required`, even with the right key.
+- Reading the list needs no key, so the page can show reports without one.
+- The server refuses to start without `FOXHUNT_ADMIN_API_KEY`.
 
 ### Scripts
 
@@ -231,6 +244,19 @@ Submits one bearing report. Requires `X-Api-Key`. Returns `201` with the stored 
 #### `GET /v1/foxhunt/antennas`
 
 Returns the antenna models from `server/config/antennas.json`: each antenna type's `pattern`, `gain_dbi`, and `beamwidth_deg`, plus `reference_gain_dbi` and `measured_bearing_sigma_deg`. No key needed. The server checks the file when it starts, so an invalid value stops it with a message that names the field. Change the values in the file and restart the server to apply them.
+
+#### Admin routes
+
+These are for the admin page. Each one needs `X-Admin-Api-Key`, and is refused over plain HTTP with `403 https_required`.
+
+- `PUT /v1/foxhunt/admin/reports/{id}`: replaces a report. The body follows the `POST` schema. Returns `200` with the record, or `404`.
+- `DELETE /v1/foxhunt/admin/reports/{id}`: deletes one report. Returns `204`, or `404`.
+- `DELETE /v1/foxhunt/admin/reports`: deletes every report. Returns `200` with `{ "deleted": <count> }`.
+- `GET /admin/`: the admin page. `GET /admin` redirects to it.
+
+#### `GET /v1/foxhunt/aprs`
+
+Returns the APRS stations heard within `APRS_DATA_RETENTION`, as a GeoJSON `FeatureCollection` of points. Each has `call`, `path`, `symbol`, `course`, `speed_knots`, `altitude_ft`, `comment`, `timestamp`, and `last_heard`. With `?since=<time>`, only stations heard after that time are returned. Each response includes `as_of`, the server time to send as `since` next time, and `retention_seconds`. No key needed. The stations come from the server's own APRS-IS connection, which runs only when `FOXHUNT_CENTRE` and `FOXHUNT_RADIUS_KM` are set. It asks APRS-IS for stations within the radius of that centre, and logs in receive-only.
 
 #### `GET /v1/foxhunt/teams`
 
@@ -304,6 +330,7 @@ A phone page with a full-screen MapLibre map, the foxhunt reporters and bearing 
 - **Fox Report** fills latitude, longitude, and bearing from the current location and heading when those fields are empty. The heading is the compass direction the phone points: lie the phone flat and aim its top edge, or hold it upright and aim its back camera. The arrow on the location dot shows the same direction. Edit or pick a location on the map to override.
 - The heat map uses the reports from the last 24 hours and redraws when you pan or the data refreshes. The antenna list in **Fox Report** comes from `GET /v1/foxhunt/antennas`.
 - The **Density** slider in the top bar sets how strong the heat map looks (0.05 to 1, default 0.35). It is local to this phone and resets on reload.
+- The **APRS** button shows the stations the server hears in the area of interest. It is off by default. When turned on it loads every station, then asks only for changes every minute. Tap a station for its call sign, course, speed, altitude, and comment.
 - Tap a reporter point for its team, call signs, position, bearing, signal, and time.
 - **Fox Report** opens a form for team name, call signs, bearing, uncertainty, compass error, antenna, confidence, signal strength, and latitude and longitude. **Pick on map** hides the form, the next tap on the map sets the location, and the form returns. The team name defaults to the call sign when there is one call sign. A group needs a team name. Team names from the server appear as suggestions.
 - The team and call signs are remembered on the phone. The bearing source is `compass` when the bearing came from the phone's heading, and `manual` when it was typed or edited. The location source is `gps` when it came from the phone's location, and `manual` when typed or picked on the map.
@@ -311,6 +338,30 @@ A phone page with a full-screen MapLibre map, the foxhunt reporters and bearing 
 - If the server rejects the key with `401`, the key prompt opens and the send is retried once.
 - The MapLibre files are not loaded from a CDN. `mobile/vendor/` is generated from `mobile/node_modules/maplibre-gl` by `npm run vendor` inside `mobile/`. Run it after `npm install` in `mobile/`.
 - Content-Security-Policy in `index.html` allows only `self`, the OpenFreeMap tile host, and blob workers.
+
+### Docker
+
+The `docker/` folder builds the server into an image. The image runs the server on port 8080, and on 443 when TLS is configured. The database is kept in a named volume.
+
+1. Copy `docker/foxhunt.env.example` to `docker/foxhunt.env`, and set `FOXHUNT_API_KEY` and `FOXHUNT_ADMIN_API_KEY` to two different long random values. Do not commit the copy.
+2. From the `docker/` folder, start the server:
+
+   ```powershell
+   cd C:Userskenswdevmap_appdocker
+   docker compose up -d --build
+   ```
+
+3. Check it with `curl http://localhost:8080/health`. The container's health status shows in `docker ps`.
+
+For HTTPS, copy the certificate files to `docker/certs/` and uncomment the `certs` volume and the `TLS_*` lines in `docker-compose.yml`. Then forward port 443 to the host as before.
+
+Build from the repository root, not from `docker/`, so the image can reach `server/`, `mobile/`, and `shared/`:
+
+```powershell
+docker build -f docker/Dockerfile -t foxhunt-server .
+```
+
+`docker/Dockerfile.dockerignore` keeps secrets, local data, and the desktop app out of the image.
 
 ### Public HTTPS setup
 
@@ -351,6 +402,12 @@ The schema version is tracked with `PRAGMA user_version`. WAL mode and foreign k
 ### Server structure
 
 ```
+docker/
+  Dockerfile               server image, built from the repository root
+  Dockerfile.dockerignore  keeps secrets, data, and the desktop app out of the build
+  docker-compose.yml       runs the server with a named data volume
+  foxhunt.env.example      the API key setting, copied to foxhunt.env
+
 server/
   src/
     index.ts        reads env (API key, TLS, port), starts the server, handles SIGINT and SIGTERM
@@ -360,6 +417,11 @@ server/
     db.ts           opens SQLite and runs migrations
     fox-reports.ts  insert, update, delete, list, and GeoJSON query for bearing reports
     teams.ts        team registry: list, create or update, delete
+    aprs.ts         receive-only APRS-IS client: range filter, reconnect with backoff
+    aprs-parser.ts  TNC-2 position parser (ported from the desktop app)
+    aprs-store.ts   APRS station table: upsert, list, and retention pruning
+    retention.ts    retention periods such as 6h
+    area.ts         Maidenhead centre and radius for the area of interest
     settings.ts     read and update the shared settings row
     geo.ts          destination point and bearing wedge geometry (used by the GeoJSON wedges)
   config/
@@ -373,6 +435,11 @@ server/
     antennas.test.ts    antenna config checks and the endpoint
     heatmap.test.ts    heat map model: bands, gains, patterns
     geo.test.ts         geometry tests
+
+admin/
+  index.html       admin page markup and Content-Security-Policy
+  admin.js         report list, editor, delete, reset, admin key prompt
+  admin.css        layout
 
 shared/
   heatmap/
@@ -395,7 +462,7 @@ All data the project stores or exchanges is JSON or plain UTF-8 text. Binary pay
 
 ## Known limits
 
-- APRS is live only. Nothing is stored, so the layer is empty when no stations are on the air in the area.
+- The server keeps APRS stations for `APRS_DATA_RETENTION` only. The desktop app still runs its own live APRS connection and keeps stations for 30 minutes, so the two can differ.
 - The API key is a single shared secret. Anyone with it can write to the server, and there are no per-user keys or rate limits.
 - Reads are not authenticated. Anyone who can reach the server can read the reports.
 - The heat map is a visual estimate, not a measured position. The fox can be anywhere in the heat, and bearings that cross on the wrong side of a loop or a reflection can point the wrong way.

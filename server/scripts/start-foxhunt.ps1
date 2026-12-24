@@ -1,7 +1,7 @@
 # Starts the foxhunt server detached, with HTTP on 8080 and HTTPS on 443.
 # Port 443 needs an elevated process, so run this script in an elevated PowerShell,
 # or start it with: Start-Process powershell -Verb RunAs -ArgumentList '-NoProfile', '-File', "<path to this script>"
-# FOXHUNT_API_KEY is read from the User or Machine environment; nothing secret is stored here.
+# FOXHUNT_API_KEY and FOXHUNT_ADMIN_API_KEY are read from the User or Machine environment; nothing secret is stored here.
 $ErrorActionPreference = 'Stop'
 
 $serverDir = Split-Path -Parent $PSScriptRoot
@@ -12,7 +12,19 @@ $key = [Environment]::GetEnvironmentVariable('FOXHUNT_API_KEY', 'User')
 if (-not $key) { $key = [Environment]::GetEnvironmentVariable('FOXHUNT_API_KEY', 'Machine') }
 if (-not $key) { throw 'FOXHUNT_API_KEY not found in User or Machine environment' }
 
+$adminKey = [Environment]::GetEnvironmentVariable('FOXHUNT_ADMIN_API_KEY', 'User')
+if (-not $adminKey) { $adminKey = [Environment]::GetEnvironmentVariable('FOXHUNT_ADMIN_API_KEY', 'Machine') }
+if (-not $adminKey) { throw 'FOXHUNT_ADMIN_API_KEY not found in User or Machine environment' }
+
 $env:FOXHUNT_API_KEY = $key
+$env:FOXHUNT_ADMIN_API_KEY = $adminKey
+
+# Optional area of interest (a Maidenhead centre and a radius in km, set both or neither) and retention periods (such as 6h).
+foreach ($name in 'FOXHUNT_CENTRE', 'FOXHUNT_RADIUS_KM', 'APRS_DATA_RETENTION', 'FOXHUNT_DATA_RETENTION') {
+  $value = [Environment]::GetEnvironmentVariable($name, 'User')
+  if (-not $value) { $value = [Environment]::GetEnvironmentVariable($name, 'Machine') }
+  if ($value) { Set-Item -Path "env:$name" -Value $value }
+}
 $env:PORT = '8080'
 $env:HTTPS_PORT = '443'
 $env:TLS_CERT_PATH = Join-Path $certDir 'ac3dh.ampr.org-chain.pem'

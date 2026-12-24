@@ -5,6 +5,8 @@ import { renderHeat } from '/shared/heatmap/model.js';
 const REPORTS_URL = '/v1/foxhunt/reports';
 const ANTENNAS_URL = '/v1/foxhunt/antennas';
 const TEAMS_URL = '/v1/foxhunt/teams';
+const APRS_URL = '/v1/foxhunt/aprs';
+const APRS_REFRESH_MS = 60 * 1000;
 const REFRESH_INTERVAL_MS = 30 * 1000;
 const HEAT_WINDOW_HOURS = 24;
 const HEAT_SIZE = 512;
@@ -25,7 +27,12 @@ const TEAM_STORAGE = 'foxHunt.team';
 const OLD_CALL_SIGN_STORAGE = 'foxHunt.callSign';
 
 const $ = (id) => document.getElementById(id);
-const statusEl = $('status');
+// Shows a message at the bottom of the screen. An empty message hides it.
+function setStatus(text) {
+  $('status-text').textContent = text;
+  $('status').hidden = !text;
+}
+$('status-dismiss').addEventListener('click', () => setStatus(''));
 const reportDialog = $('report-dialog');
 const reportForm = $('report-form');
 const reportError = $('report-error');
@@ -68,6 +75,33 @@ map.on('load', () => {
   map.on('click', 'reporters', showReporterPopup);
   map.on('mouseenter', 'reporters', () => (map.getCanvas().style.cursor = 'pointer'));
   map.on('mouseleave', 'reporters', () => (map.getCanvas().style.cursor = ''));
+  // APRS stations: hidden until the APRS button is turned on.
+  map.addSource('aprs', { type: 'geojson', data: emptyCollection });
+  map.addLayer({
+    id: 'aprs-stations',
+    type: 'circle',
+    source: 'aprs',
+    layout: { visibility: 'none' },
+    paint: { 'circle-radius': 5, 'circle-color': '#16a085', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1.5 },
+  });
+  map.addLayer({
+    id: 'aprs-labels',
+    type: 'symbol',
+    source: 'aprs',
+    layout: {
+      visibility: 'none',
+      'text-field': ['get', 'call'],
+      'text-font': ['Noto Sans Regular'],
+      'text-size': 11,
+      'text-anchor': 'top',
+      'text-offset': [0, 0.9],
+    },
+    paint: { 'text-color': '#222', 'text-halo-color': '#fff', 'text-halo-width': 1.5 },
+  });
+  map.on('click', 'aprs-stations', showAprsPopup);
+  map.on('mouseenter', 'aprs-stations', () => (map.getCanvas().style.cursor = 'pointer'));
+  map.on('mouseleave', 'aprs-stations', () => (map.getCanvas().style.cursor = ''));
+  $('aprs-button').addEventListener('click', toggleAprs);
   densityInput.addEventListener('input', () => {
     map.setPaintProperty('heat', 'raster-opacity', Number(densityInput.value));
   });
@@ -75,8 +109,78 @@ map.on('load', () => {
   refreshReports();
   setInterval(refreshReports, REFRESH_INTERVAL_MS);
   loadAntennaOptions();
-  startLocation(map, $('locate-button'), (text) => (statusEl.textContent = text));
+  startLocation(map, $('locate-button'), (text) => setStatus(text));
 });
+
+let aprsTimer = null;
+let aprsStations = new Map(); // call sign -> feature
+let aprsSince = null; // server time of the last answer; null means the next request is a full one
+
+// Turns the APRS layer on or off. It starts off. When turned on it loads everything, then only changes every minute.
+function toggleAprs() {
+  const button = $('aprs-button');
+  const on = button.getAttribute('aria-pressed') !== 'true';
+  button.setAttribute('aria-pressed', String(on));
+  const visibility = on ? 'visible' : 'none';
+  map.setLayoutProperty('aprs-stations', 'visibility', visibility);
+  map.setLayoutProperty('aprs-labels', 'visibility', visibility);
+  clearInterval(aprsTimer);
+  aprsTimer = null;
+  aprsStations = new Map();
+  aprsSince = null;
+  if (on) {
+    refreshAprs();
+    aprsTimer = setInterval(refreshAprs, APRS_REFRESH_MS);
+  }
+}
+
+// The first request has no since, so it returns every station. Later ones return only what changed.
+async function refreshAprs() {
+  try {
+    const query = aprsSince ? `?since=${encodeURIComponent(aprsSince)}` : '';
+    const response = await fetch(`${APRS_URL}${query}`);
+    if (!response.ok) throw new Error(`server responded ${response.status}`);
+    const data = await response.json();
+    for (const feature of data.features) aprsStations.set(feature.properties.call, feature);
+
+    // Updates don't say which stations the server dropped, so drop those past the retention period here.
+    const cutoff = Date.now() - data.retention_seconds * 1000;
+    for (const [call, feature] of aprsStations) {
+      if (Date.parse(feature.properties.last_heard) < cutoff) aprsStations.delete(call);
+    }
+
+    aprsSince = data.as_of;
+    map.getSource('aprs')?.setData({ type: 'FeatureCollection', features: [...aprsStations.values()] });
+  } catch (error) {
+    console.warn('APRS refresh failed; keeping the last stations', error);
+  }
+}
+
+function showAprsPopup(event) {
+  const feature = event.features?.[0];
+  if (!feature || feature.geometry.type !== 'Point') return;
+  const [lon, lat] = feature.geometry.coordinates;
+  const { call, comment, course, speed_knots, altitude_ft, last_heard } = feature.properties;
+  const motion = course == null ? 'not moving' : `${course}° at ${speed_knots} kn`;
+  const rows = [
+    ['Station', String(call)],
+    ['Position', `${lat.toFixed(5)}, ${lon.toFixed(5)}`],
+    ['Course and speed', motion],
+    ['Altitude', altitude_ft == null ? 'not reported' : `${altitude_ft} ft`],
+    ['Comment', comment || '(none)'],
+    ['Heard', new Date(String(last_heard)).toLocaleString()],
+  ];
+  const list = document.createElement('dl');
+  list.className = 'details';
+  for (const [label, value] of rows) {
+    const term = document.createElement('dt');
+    term.textContent = label;
+    const detail = document.createElement('dd');
+    detail.textContent = value;
+    list.append(term, detail);
+  }
+  new Popup({ maxWidth: '280px' }).setLngLat([lon, lat]).setDOMContent(list).addTo(map);
+}
 
 let antennaConfig = null;
 let reports = [];
@@ -192,7 +296,7 @@ for (const field of ['lat', 'lon']) {
 }
 
 $('report-button').addEventListener('click', () => {
-  statusEl.textContent = '';
+  setStatus('');
   reportError.textContent = '';
   fillTeamFields();
   fillFromCurrentFix();
@@ -357,7 +461,7 @@ reportForm.addEventListener('submit', async (event) => {
     clearSources();
     $('antenna').value = 'other';
     reportDialog.close();
-    statusEl.textContent = `Fox report sent for ${teamName}`;
+    setStatus(`Fox report sent for ${teamName}`);
     refreshReports();
   } catch (error) {
     reportError.textContent = `Report not sent: ${error.message}`;

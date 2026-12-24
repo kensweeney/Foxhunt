@@ -7,6 +7,7 @@ import { openDatabase } from '../src/db.js';
 
 const DELAWARE = { lat: 39.6785327, lon: -75.654003 };
 const TEST_API_KEY = 'test-key-0123456789';
+const TEST_ADMIN_API_KEY = 'test-admin-key-0123456789';
 const AUTH = { 'x-api-key': TEST_API_KEY };
 const REPORT_ID_PATTERN = /^[a-z0-9_-]+-[0-9]+-[a-f0-9]{8}$/;
 
@@ -40,7 +41,7 @@ let app: FastifyInstance;
 
 beforeEach(async () => {
   db = openDatabase(':memory:');
-  app = buildApp(db, { apiKey: TEST_API_KEY });
+  app = buildApp(db, { apiKey: TEST_API_KEY, adminApiKey: TEST_ADMIN_API_KEY, requireHttpsForAdmin: false });
   await app.ready();
 });
 

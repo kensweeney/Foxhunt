@@ -46,6 +46,25 @@ body {
   color: var(--muted);
 }
 
+.aprs {
+  position: fixed;
+  top: calc(env(safe-area-inset-top) + 116px);
+  right: 12px;
+  z-index: 2;
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 20px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.aprs[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
 .user-marker {
   width: 60px;
   height: 60px;
@@ -139,6 +158,21 @@ button:disabled {
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.92);
   font-size: 0.9rem;
+}
+
+.status[hidden] {
+  display: none;
+}
+
+.status .dismiss {
+  float: right;
+  margin-left: 8px;
+  min-height: 0;
+  padding: 0 6px;
+  border: none;
+  background: none;
+  font-size: 1.1rem;
+  line-height: 1;
 }
 
 .status:empty {
